@@ -8,12 +8,16 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
-    "simulate": "node --env-file-if-exists=.env scripts/simulate.js"
+    "simulate": "node --env-file-if-exists=.env scripts/simulate.js",
+    "fetch-data": "node scripts/fetch-data.js",
+    "agent": "node --env-file-if-exists=.env scripts/agent.js"
   },
   "dependencies": {
     "@flagsmith/flagsmith": "^12.6.0",
+    "lightweight-charts": "^4.2.3",
     "react": "^18.3.1",
-    "react-dom": "^18.3.1"
+    "react-dom": "^18.3.1",
+    "yahoo-finance2": "^4.0.6"
   },
   "devDependencies": {
     "@flagsmith/nodejs": "^9.5.0",
