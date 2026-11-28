@@ -96,3 +96,27 @@ input:focus { outline: none; border-color: var(--brand); }
 .about { margin-top: 16px; display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
 .about p, .about ul { margin: 0; color: #c7cdd8; } .about ul { padding-left: 18px; }
 @media (max-width: 860px) { .about { grid-template-columns: 1fr; } }
+
+/* (i) info tooltips */
+.info { position: relative; display: inline-grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
+  font: italic 700 11px Georgia, serif; color: var(--bg); background: #aab9ff; cursor: help; pointer-events: auto; flex: none; }
+.info-pop { display: none; position: absolute; top: 22px; left: -6px; z-index: 20; width: 280px; padding: 10px 12px; border-radius: 10px;
+  background: #1b2130; border: 1px solid #33405a; box-shadow: 0 12px 30px rgba(0,0,0,.5);
+  font: 400 12px/1.5 Inter, system-ui, sans-serif; color: var(--ink); text-align: left; gap: 4px; }
+.info.right .info-pop { left: auto; right: -6px; }
+.info:hover .info-pop, .info:focus .info-pop { display: grid; }
+.info-pop b { font-size: 13px; } .info-pop em { font-style: normal; font-size: 11px; color: #aab9ff; }
+.info-pop strong { color: #fff; }
+.flags { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 8px; }
+.flags li { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; }
+.fname { display: flex; align-items: center; gap: 6px; }
+.fval { font: 12px ui-monospace, Consolas, monospace; color: var(--ok); text-align: right; overflow-wrap: anywhere; }
+.fval.hot { color: var(--err); }
+.exp-toggle { display: flex; background: var(--card); border: 1px solid var(--line); border-radius: 99px; padding: 2px; }
+.exp-toggle button { font: inherit; font-size: 12px; border: 0; background: none; color: var(--muted); padding: 3px 10px; border-radius: 99px; cursor: pointer; }
+.exp-toggle button.on { background: var(--bg2); color: var(--ink); }
+.tab:disabled { opacity: .4; cursor: not-allowed; text-decoration: line-through; }
+.disclosure { margin: 0; font-size: 11px; color: var(--muted); border-top: 1px solid var(--line); padding-top: 10px; }
+.hint { font-size: 11px; color: var(--warn); }
+.lbl-row { display: flex; align-items: center; gap: 6px; }
+.disclosure { display: flex; gap: 8px; align-items: flex-start; }

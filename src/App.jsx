@@ -1,7 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import market from './data/market.json';
 import Chart from './Chart.jsx';
-import { getTraderId, loadFlags, trackOrder, isLive, FLAG, VOL_FLAG } from './experiment.js';
+import InfoTip from './InfoTip.jsx';
+import FlagsPanel from './FlagsPanel.jsx';
+import {
+  getTraderId, getExperience, setExperience, loadFlags, onFlagsChange, trackOrder, isLive, FLAG, VOL_FLAG,
+} from './experiment.js';
 
 const DEFAULT_SL_PCT = 0.02; // stop-loss 2% below entry
 const REPLAY_DAYS = 20;
@@ -30,12 +34,33 @@ export default function App() {
   const history = useMemo(() => ins.candles.slice(startIdx - HISTORY, startIdx + 1), [ins, startIdx]);
   const last = history[history.length - 1];
 
+  const [experience, setExp] = useState(getExperience);
+
   useEffect(() => {
     setFlags({ loading: true });
-    loadFlags(traderId)
+    loadFlags(traderId, getExperience())
       .then((r) => setFlags({ loading: false, ...r }))
-      .catch((e) => setFlags({ loading: false, variant: 'control', vol: { on: false }, error: String(e) }));
+      .catch((e) => setFlags({ loading: false, variant: 'control', vol: { on: false }, maxLots: 10,
+        instruments: market.instruments.map((m) => m.id), replay: true, error: String(e) }));
   }, [traderId]);
+
+  // Live updates pushed by Flagsmith (e.g. the agent switching high_volatility_mode).
+  useEffect(() => onFlagsChange((snap) => setFlags((f) => ({ ...f, ...snap }))), []);
+
+  const changeExperience = async (e) => {
+    setExp(e);
+    const snap = await setExperience(e);
+    setFlags((f) => ({ ...f, ...snap }));
+  };
+
+  // If the current instrument gets disabled by the enabled_instruments flag, move to one that is allowed.
+  const allowed = (id) => !flags.instruments || flags.instruments.includes(id);
+  useEffect(() => {
+    if (!flags.loading && !allowed(ins.id)) {
+      const i = market.instruments.findIndex((m) => allowed(m.id));
+      if (i >= 0) switchIns(i);
+    }
+  }, [flags.instruments]);
 
   const resetTrade = () => setTrade(null);
   const newScenario = (i = insIdx) => { resetTrade(); setStartIdx(pickScenario(market.instruments[i].candles.length)); };
@@ -55,6 +80,7 @@ export default function App() {
     trackOrder({ hasStopLoss: sl != null, notional: order.notional });
 
     clearInterval(timer.current);
+    if (!flags.replay) { setTrade(null); return; } // trade_replay flag is off
     let i = 0, worst = entry.price;
     timer.current = setInterval(() => {
       const c = future[i++];
@@ -75,9 +101,15 @@ export default function App() {
       <span className="flag-chip">
         <b>⚑ {FLAG}</b> = <code>{flags.variant}</code>
         <em>{flags.source === 'experiment' ? 'experiment' : flags.source}</em>
+        <InfoTip flag={FLAG} />
       </span>
       <span className={'flag-chip ' + (flags.vol?.on ? 'danger' : '')}>
         <b>⚑ {VOL_FLAG}</b> = <code>{flags.vol?.on ? 'ON' : 'off'}</code>
+        <InfoTip flag={VOL_FLAG} />
+      </span>
+      <span className="flag-chip">
+        <b>⚑ trade_replay</b> = <code>{flags.replay ? 'on' : 'off'}</code>
+        <InfoTip flag="trade_replay" />
       </span>
     </>
   );
@@ -91,6 +123,10 @@ export default function App() {
         </div>
         <div className="meta">
           <span className={'pill ' + (isLive ? 'live' : 'offline')}>{isLive ? '● Flagsmith live' : 'Offline demo'}</span>
+          <div className="exp-toggle" title="Sets the Flagsmith trait experience (segment new_traders)">
+            <button className={experience === 'new' ? 'on' : ''} onClick={() => changeExperience('new')}>New to F&amp;O</button>
+            <button className={experience === 'pro' ? 'on' : ''} onClick={() => changeExperience('pro')}>Experienced</button>
+          </div>
           <span className="pill mono">{traderId}</span>
           {!flags.loading && <span className="pill variant">{VARIANT_LABEL[flags.variant]}</span>}
           <button className="ghost" onClick={newTrader}>New trader ↻</button>
@@ -113,8 +149,10 @@ export default function App() {
           <div className="chart-head">
             <div className="tabs">
               {market.instruments.map((m, i) => (
-                <button key={m.id} className={i === insIdx ? 'tab on' : 'tab'} onClick={() => switchIns(i)}>{m.id}</button>
+                <button key={m.id} className={i === insIdx ? 'tab on' : 'tab'} disabled={!allowed(m.id)}
+                  title={allowed(m.id) ? '' : 'Trading halted by the enabled_instruments flag'} onClick={() => switchIns(i)}>{m.id}</button>
               ))}
+              <InfoTip flag="enabled_instruments" />
             </div>
             <div className="quote">
               <span className="sym">{ins.name}</span>
@@ -137,7 +175,9 @@ export default function App() {
           />
 
           <div className="replay">
-            {!trade && <span className="muted">Place an order to replay the next {REPLAY_DAYS} real trading days from Yahoo Finance data.</span>}
+            {!trade && <span className="muted">{flags.replay
+              ? `Place an order to replay the next ${REPLAY_DAYS} real trading days from Yahoo Finance data.`
+              : 'Trade replay is switched off by the trade_replay flag.'}</span>}
             {trade && !trade.exit && <span className="muted">Replaying day {trade.revealed.length} of {REPLAY_DAYS}…</span>}
             {trade?.exit && (
               <>
@@ -170,6 +210,9 @@ export default function App() {
                 key={traderId + ins.id + startIdx}
                 variant={flags.variant}
                 volMode={flags.vol?.on}
+                maxLots={flags.maxLots || 10}
+                newTrader={experience === 'new'}
+                disclosure={flags.disclosure}
                 ins={ins}
                 price={last.close}
                 busy={trade && !trade.exit}
@@ -178,6 +221,8 @@ export default function App() {
             )}
             {flags.error && <p className="error">Flagsmith error: {flags.error}</p>}
           </div>
+
+          {!flags.loading && <FlagsPanel flags={flags} experience={experience} />}
 
           <div className="card">
             <h3>Order book</h3>
@@ -224,8 +269,10 @@ export default function App() {
   );
 }
 
-function OrderTicket({ variant, volMode, ins, price, busy, onPlace }) {
-  const [lots, setLots] = useState(1);
+function OrderTicket({ variant, volMode, maxLots, newTrader, disclosure, ins, price, busy, onPlace }) {
+  const [lots, setLotsRaw] = useState(1);
+  const setLots = (n) => setLotsRaw(Math.max(1, Math.min(maxLots, n)));
+  useEffect(() => { if (lots > maxLots) setLotsRaw(maxLots); }, [maxLots]);
   const defaultSl = +(price * (1 - DEFAULT_SL_PCT)).toFixed(2);
   const [slOn, setSlOn] = useState(variant === 'default_sl' || volMode);
   const [sl, setSl] = useState(variant === 'default_sl' || volMode ? defaultSl : '');
@@ -254,9 +301,10 @@ function OrderTicket({ variant, volMode, ins, price, busy, onPlace }) {
       </div>
 
       <div className="row">
-        <label>Lots
-          <input type="number" min="1" max="10" value={lots}
-            onChange={(e) => setLots(Math.max(1, Math.min(10, Number(e.target.value) || 1)))} />
+        <label>
+          <span className="lbl-row">Lots <InfoTip flag="max_lots_per_order" /> <span className="hint">max {maxLots}{newTrader ? ' (new trader)' : ''}</span></span>
+          <input type="number" min="1" max={maxLots} value={lots}
+            onChange={(e) => setLots(Number(e.target.value) || 1)} />
         </label>
         <label>Price (limit)
           <input value={px(price)} readOnly />
@@ -311,6 +359,10 @@ function OrderTicket({ variant, volMode, ins, price, busy, onPlace }) {
       <button className="buy" type="submit" disabled={busy || blocked}>
         {busy ? 'Replaying…' : blocked ? 'Add a stop-loss to trade' : `Buy ${lots} lot${lots > 1 ? 's' : ''}`}
       </button>
+
+      {disclosure && (
+        <p className="disclosure"><InfoTip flag="risk_disclosure" /> {disclosure}</p>
+      )}
     </form>
   );
 }
