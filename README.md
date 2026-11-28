@@ -88,6 +88,10 @@ Flagsmith's Bayesian analysis of about 600 simulated traders:
 
 ## How Flagsmith is used
 
+**[FLAGSMITH.md](FLAGSMITH.md) lists all 6 flags and 17 Flagsmith features used, with a one-line reason for each.** In the app, a "Live Flagsmith flags" panel shows every flag's current value, and an ⓘ next to each one explains what it does and why.
+
+Also used: a **segment** `new_traders` (trait `experience = new`) that caps `max_lots_per_order` at 2; **remote config** for instruments, risk disclosure and the volatility context; **tags**; **flag analytics**; **default flags**; and **live updates** (changes reach open apps within 10 seconds).
+
 | Feature | Where |
 |---|---|
 | Multivariate flag + Experimentation (`getExperimentFlag`, exposures) | [`src/experiment.js`](src/experiment.js) |
@@ -104,6 +108,8 @@ Requirements: Node.js 22 or later and a Flagsmith account (Cloud or self-hosted)
 1. **In Flagsmith:**
    - Create a multivariate flag `order_ticket` with control value `control`, and variations `loss_preview` and `default_sl`. Each variation's **key** must equal its value.
    - Create a standard flag `high_volatility_mode`, off by default, with value `{}`.
+   - Create flags `max_lots_per_order` (value `10`), `enabled_instruments` (value `["NIFTY","BANKNIFTY","RELIANCE"]`), `risk_disclosure` (text) and `trade_replay` (on).
+   - Create a segment `new_traders` with the rule `experience = new`, and give it an override of `max_lots_per_order = 2`.
    - Create metrics `order_placed_with_sl` and `order_placed` (occurrence). Create an experiment on `order_ticket` with the first metric as primary (increase) and the second as guardrail (should not decrease), and start it.
 2. **Configure and install:**
    ```bash
