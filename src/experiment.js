@@ -1,7 +1,10 @@
-// All Flagsmith logic lives here: one multivariate flag, two conversion events.
+// All Flagsmith logic lives here.
+//  - order_ticket (multivariate): the A/B/C experiment
+//  - high_volatility_mode (flag + JSON remote config): set by the Risk-Ops agent
 import flagsmith from '@flagsmith/flagsmith';
 
 export const FLAG = 'order_ticket';
+export const VOL_FLAG = 'high_volatility_mode';
 export const VARIANTS = ['control', 'loss_preview', 'default_sl'];
 export const EVENTS = { placed: 'order_placed', placedWithSl: 'order_placed_with_sl' };
 
@@ -28,24 +31,32 @@ function localVariant(id) {
   return VARIANTS[h % VARIANTS.length];
 }
 
+function readVolMode() {
+  if (!flagsmith.hasFeature(VOL_FLAG)) return { on: false };
+  let info = {};
+  try { info = JSON.parse(flagsmith.getValue(VOL_FLAG) || '{}'); } catch {}
+  return { on: true, ...info };
+}
+
 let initPromise = null;
 
-export async function loadVariant(traderId) {
-  if (!isLive) return { variant: localVariant(traderId), source: 'offline' };
+export async function loadFlags(traderId) {
+  if (!isLive) return { variant: localVariant(traderId), source: 'offline', vol: { on: false } };
+  const traits = { segment: 'new_fno_trader' };
   if (!initPromise) {
     // Init once per page; later trader switches use identify().
     initPromise = flagsmith.init({
       environmentID: ENV_KEY,
       ...(API ? { api: API } : {}),
       identity: traderId,
-      traits: { segment: 'new_fno_trader' },
+      traits,
       enableEvents: true,
     });
     await initPromise;
   } else {
     await initPromise;
     await flagsmith.flushEvents?.();
-    await flagsmith.identify(traderId, { segment: 'new_fno_trader' });
+    await flagsmith.identify(traderId, traits);
   }
   // getExperimentFlag evaluates the flag AND records the exposure for the experiment.
   const flag = flagsmith.getExperimentFlag(FLAG);
@@ -53,6 +64,7 @@ export async function loadVariant(traderId) {
   return {
     variant: VARIANTS.includes(value) ? value : 'control',
     source: flag?.experiment?.inExperiment ? 'experiment' : 'flag',
+    vol: readVolMode(),
   };
 }
 
