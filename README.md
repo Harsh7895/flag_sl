@@ -1,103 +1,135 @@
 # StopLoss Nudge
 
-**An A/B test with Flagsmith Experimentation to find the order-ticket design that gets retail F&O traders to cap their losses.**
+**A trading screen that tests, with Flagsmith Experimentation, which order-ticket design gets retail F&O traders to cap their losses. It comes with a Risk-Ops agent that runs the flags for you, with a person approving every change.**
 
-Built for *Toggle Wars: The Flagsmith Experimentation Hackathon* (Track 01: Test Something Real).
+Built for *Toggle Wars: The Flagsmith Experimentation Hackathon*, entered in:
+- **Track 01: Test Something Real**: a real A/B/C test with a clear hypothesis, a primary metric and a guardrail.
+- **Track 02: AI Agents and Feature Flags**: a Risk-Ops agent that reads market data and experiment results, proposes flag changes, and applies them through the Flagsmith API after a person approves.
 
 ---
 
 ## The problem
 
-SEBI's 2024 study found that about **93% of individual F&O traders in India lost money** between FY22 and FY24, with combined losses of about **₹1.8 lakh crore**.
+SEBI's 2024 study found that about **93% of individual F&O traders in India lost money** between FY22 and FY24, about **₹1.8 lakh crore** in total.
 
-One reason is that traders often buy leveraged options **without a stop-loss**. Most order screens show the price, quantity and margin, but not *how much you could lose*. The stop-loss is an optional field that's easy to skip.
+A big reason is that leveraged orders go in **without a stop-loss**. Order screens show the price and margin, not *how much you could lose*. Brokers usually A/B test for more orders; **this project uses A/B testing to protect traders**, with a guardrail to check that trading volume doesn't drop.
 
-Brokers usually A/B test for more orders. **This project uses A/B testing to protect traders**, while checking that the change doesn't reduce trading activity.
+## What you see
 
-## The experiment
+- **Real market charts.** About two years of daily OHLC candles for NIFTY, BANK NIFTY and RELIANCE, fetched from Yahoo Finance with `yahoo-finance2`.
+- **The flags on the chart.** An overlay shows the live Flagsmith values: `order_ticket = default_sl (experiment)` and `high_volatility_mode = off`.
+- **Trade replay.** Place an order and the chart plays the **next 20 real trading days**. If the price hits your stop-loss, you exit there, and the app compares the loss you actually took with the worst point you'd have reached without a stop-loss.
+- **High-volatility mode.** When the agent switches it on, a banner appears and every order requires a stop-loss.
+
+## Track 01: the experiment
 
 | | |
 |---|---|
-| **Hypothesis** | Showing the possible loss in rupees (B) or pre-filling a stop-loss (C) increases the share of orders placed with a stop-loss, without reducing orders placed. |
-| **Flag** | `order_ticket` (multivariate) |
+| **Hypothesis** | Showing the possible loss in rupees (B), or pre-filling a stop-loss (C), increases the share of orders placed with a stop-loss without reducing orders placed. |
+| **Flag** | `order_ticket` (multivariate, identity-based bucketing) |
 | **A: `control`** | Standard ticket; the stop-loss is optional and off |
-| **B: `loss_preview`** | A banner shows the downside in rupees ("you could lose the full ₹13,680"), with a one-tap "Add stop-loss" |
-| **C: `default_sl`** | The stop-loss is pre-filled 30% below entry; the trader has to opt out |
-| **Split** | 34% / 33% / 33% of identified traders |
+| **B: `loss_preview`** | Shows the instrument's **worst real 5-day fall** from the data (for example, NIFTY −7.55% from 28 Mar 2025) as a rupee loss on *this* position, with a one-tap "Add stop-loss" |
+| **C: `default_sl`** | Stop-loss pre-filled 2% below entry; the trader has to opt out |
+| **Split** | 34 / 33 / 33 |
 | **Primary metric** | `order_placed_with_sl`: occurrence, expected to **increase** |
-| **Guardrail metric** | `order_placed`: occurrence, should **not decrease** |
-| **Ship the winner** | End the experiment in Flagsmith and pick the winning variant. The same flag serves it to everyone, with no redeploy. |
+| **Guardrail** | `order_placed`: occurrence, **should not decrease** |
+
+### Results
+
+Flagsmith's Bayesian analysis of about 600 simulated traders:
+
+| Variant | Orders with stop-loss: lift | Chance to beat control | Orders placed: lift (95% CI) |
+|---|---|---|---|
+| B: loss_preview | **+96%** | 98.7% | +1.2% (−13% to +15%) |
+| C: default_sl | **+260%** | **99.99%** | −4.5% (−18% to +9%) |
+
+**Decision:** pre-filling the stop-loss (C) more than triples protected orders, and the guardrail shows no significant drop. Roll out `default_sl` with the same flag; the agent below can do it.
+
+> The traders are simulated (`scripts/simulate.js`, which the rules allow), and their behaviour rates are assumptions. The flag, exposures, events and statistics are all real Flagsmith Experimentation.
+
+## Track 02: the Risk-Ops agent
+
+`npm run agent` runs an **observe → decide → propose → approve → act** loop over the Flagsmith Admin API:
+
+**1. Volatility guard** (`high_volatility_mode`)
+- Reads **India VIX** and NIFTY's daily move from Yahoo Finance.
+- If VIX ≥ 18 or NIFTY moves ≥ 1.5% in a day, it proposes turning the flag **ON**. If VIX falls below 15, it proposes turning it **off**.
+- On approval, it publishes a new flag version. The flag's value is a JSON **remote config** (`vix`, `reason`, `set_by`, `approved_by`, `at`) that the app shows in its banner, so traders can see who changed what and why.
+
+**2. Experiment review and rollout** (`order_ticket`)
+- Refreshes and reads the experiment results, then prints a short table of lift, win probability and guardrail per variant.
+- If a variant has ≥ 95% chance to win **and** the guardrail shows no significant drop, it proposes ending the experiment and **rolling out the winner** to 100% of traders.
+
+**Safety**
+- Nothing changes without a typed `y`. No answer means no.
+- `--dry-run` shows proposals without applying them.
+- Every change records the approver (from `git config user.name`).
+- Thresholds can be set with options: `--vix-on=18 --vix-off=15 --move-on=1.5`.
+
+```
+◆ StopLoss Nudge · Risk-Ops agent
+1. Volatility guard  flag: high_volatility_mode
+  India VIX   24.00 (simulated)
+  NIFTY move  -1.07%
+  Proposal: turn high_volatility_mode ON
+  Why: VIX 24.0 ≥ 18. Every order will need a stop-loss until markets calm down.
+  Turn on high_volatility_mode in production? [y/N] y
+  ✓ Done. Flag is ON, approved by Harsh7895.
+
+2. Experiment review  flag: order_ticket
+  Variant         Users  SL orders     Lift  Win prob  Guardrail
+  control           219         27        —   control          —
+  default_sl        185         82  +259.5%    100.0%      -4.5%
+  loss_preview      203         49   +95.8%     98.7%      +1.2%
+  Proposal: end the experiment and roll out default_sl to 100% of traders.
+```
+
+`--simulate-vix=24` sets a pretend VIX value so the guard can be demonstrated on a calm day.
 
 ## How Flagsmith is used
 
-All Flagsmith code is in [`src/experiment.js`](src/experiment.js):
-
-```js
-await flagsmith.init({ environmentID, identity: traderId, enableEvents: true });
-const flag = flagsmith.getExperimentFlag('order_ticket');   // evaluates + records exposure
-// ...render variant flag.value...
-flagsmith.trackEvent('order_placed', { value: notional });
-if (hasStopLoss) flagsmith.trackEvent('order_placed_with_sl', { value: notional });
-```
-
-- **Identity-based bucketing:** each trader gets a stable id, so they always see the same variant.
-- **Exposures** are recorded by `getExperimentFlag`, and **conversions** by `trackEvent`.
-- **Analysis:** Flagsmith's Bayesian stats engine reports win probability, lift and credible intervals per variant.
-- **Traffic simulator** ([`scripts/simulate.js`](scripts/simulate.js)): uses `@flagsmith/nodejs` to send simulated traders through the **same flag and events**, so the experiment collects enough data within the hackathon (the rules allow simulated traffic).
+| Feature | Where |
+|---|---|
+| Multivariate flag + Experimentation (`getExperimentFlag`, exposures) | [`src/experiment.js`](src/experiment.js) |
+| Conversion events (`trackEvent`, `flushEvents`) | [`src/experiment.js`](src/experiment.js), [`scripts/simulate.js`](scripts/simulate.js) |
+| Identities + traits for consistent bucketing | browser SDK and Node SDK |
+| Kill switch + JSON remote config (`high_volatility_mode`) | [`src/experiment.js`](src/experiment.js), [`scripts/agent.js`](scripts/agent.js) |
+| Admin API: feature versions, experiment results, complete with rollout | [`scripts/agent.js`](scripts/agent.js) |
+| Node SDK traffic simulation | [`scripts/simulate.js`](scripts/simulate.js) |
 
 ## Setup
 
 Requirements: Node.js 22 or later and a Flagsmith account (Cloud or self-hosted).
 
-1. **Set up Flagsmith** in the dashboard:
-   - Create a multivariate flag `order_ticket` with control value `control`, and variations `loss_preview` and `default_sl`. Give each variation its matching **key**.
-   - Under **Metrics**, create `Orders with stop-loss` (event `order_placed_with_sl`, occurrence, higher is better) and `Orders placed` (event `order_placed`, occurrence).
-   - Under **Experiments**, create an experiment on `order_ticket`: split evenly, primary metric *Orders with stop-loss* (increase), guardrail *Orders placed* (should not decrease). Start it.
-2. **Configure:**
+1. **In Flagsmith:**
+   - Create a multivariate flag `order_ticket` with control value `control`, and variations `loss_preview` and `default_sl`. Each variation's **key** must equal its value.
+   - Create a standard flag `high_volatility_mode`, off by default, with value `{}`.
+   - Create metrics `order_placed_with_sl` and `order_placed` (occurrence). Create an experiment on `order_ticket` with the first metric as primary (increase) and the second as guardrail (should not decrease), and start it.
+2. **Configure and install:**
    ```bash
-   cp .env.example .env    # paste your client-side environment key into both variables
+   cp .env.example .env
    npm install
    ```
-3. **Run the app:**
+3. **Market data** (already committed; refresh with):
+   ```bash
+   npm run fetch-data
+   ```
+4. **Run the app:**
    ```bash
    npm run dev
    ```
-   Open the printed URL. Click **New trader** to get a new identity, which may land in a different variant.
-4. **Simulate traffic:**
+5. **Simulate traffic:**
    ```bash
    npm run simulate -- 600
    ```
-   After a minute or two, open Flagsmith > Experiments, click **Refresh results**, and read the win probability.
+6. **Run the agent:**
+   ```bash
+   npm run agent -- --dry-run
+   ```
+   Then run it without `--dry-run` to approve changes.
 
-With no key set, the app runs in **offline demo mode** and picks a variant locally, so the UI can still be explored.
-
-## Results
-
-From a run of 600 simulated traders (the simulator's built-in behaviour assumptions):
-
-| Variant | Traders | Orders | With stop-loss | SL rate |
-|---|---|---|---|---|
-| A: control | 218 | 145 | 27 | 18.6% |
-| B: loss_preview | 200 | 134 | 47 | 35.1% |
-| C: default_sl | 182 | 115 | 80 | 69.6% |
-
-**Flagsmith's Bayesian analysis of that run:**
-
-| Variant | Orders with stop-loss: lift vs control | Chance to win | Orders placed (guardrail): lift | 95% credible interval |
-|---|---|---|---|---|
-| B: loss_preview | **+90%** | 98.4% | +0.7% | −13% to +14% |
-| C: default_sl | **+255%** | **99.98%** | −5.0% | −19% to +9% |
-
-**Reading the results:** pre-filling the stop-loss (C) more than triples the number of protected orders, with near-certain confidence. The guardrail's credible interval includes zero, so this run shows no clear drop in orders. **Decision:** end the experiment in Flagsmith and roll out `default_sl` to all traders using the same flag.
-
-> These numbers come from simulated traders whose behaviour is set in `scripts/simulate.js`. The pipeline is real (Flagsmith flag, exposures, events and stats engine), but the effect sizes are assumptions, not measured user behaviour.
-
-## Why it matters
-
-- **Traders** lose less, because a stop-loss caps a bad trade.
-- **Brokers** keep customers longer, since traders who wipe out their accounts usually leave. It also supports their investor-protection duties to SEBI.
-- **Product teams** ship a safety change based on evidence, behind a flag they can turn off at any time.
+With no key set, the app runs in **offline demo mode** and picks variants locally.
 
 ## Tech
 
-React 18 + Vite · `@flagsmith/flagsmith` (JS SDK with Experimentation) · `@flagsmith/nodejs` (simulator)
+React 18 · Vite · lightweight-charts (TradingView) · yahoo-finance2 · `@flagsmith/flagsmith` · `@flagsmith/nodejs` · Flagsmith Admin API
