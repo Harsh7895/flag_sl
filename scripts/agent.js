@@ -81,11 +81,17 @@ const approver = (() => {
 
 async function approve(question) {
   if (DRY) { console.log(yellow('  [dry-run] not applying.')); return false; }
-  if (!process.stdin.isTTY) { console.log(yellow('  No terminal for approval; skipping (nothing changed).')); return false; }
+  // Reads the answer from the terminal (or from piped input, e.g. `echo y |`). No answer means no.
   const rl = createInterface({ input: process.stdin, output: process.stdout });
-  const a = (await rl.question(`  ${bold(question)} ${dim('[y/N]')} `)).trim().toLowerCase();
+  const a = await Promise.race([
+    rl.question(`  ${bold(question)} ${dim('[y/N]')} `),
+    new Promise((r) => rl.once('close', () => r(''))),
+  ]);
   rl.close();
-  return a === 'y' || a === 'yes';
+  const yes = ['y', 'yes'].includes(String(a).trim().toLowerCase());
+  if (!process.stdin.isTTY) console.log(dim(`  (answer from input: ${yes ? 'yes' : 'no'})`));
+  if (!yes) console.log(dim('  Not approved. Nothing changed.'));
+  return yes;
 }
 
 // ---------- job 1: volatility guard ----------
