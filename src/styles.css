@@ -33,13 +33,13 @@ code { font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; background:
 .vol-banner b { color: #fff; } .vol-banner em { color: var(--muted); font-size: 12px; }
 @keyframes pulse { 50% { box-shadow: 0 0 0 4px rgba(239,68,68,.12); } }
 
-.grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; }
+.grid { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 16px; align-items: start; }
 @media (max-width: 960px) { .grid { grid-template-columns: 1fr; } }
 .card { background: linear-gradient(180deg, rgba(255,255,255,.02), transparent), var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; }
 .side { display: grid; gap: 16px; align-content: start; }
 h3 { margin: 0 0 10px; font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 
-.chart-card { display: grid; gap: 12px; }
+.chart-card { display: grid; gap: 12px; align-content: start; }
 .chart-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; }
 .tabs { display: flex; gap: 4px; background: var(--bg2); padding: 3px; border-radius: 10px; border: 1px solid var(--line); }
 .tab { font: inherit; font-size: 12px; font-weight: 600; border: 0; background: none; color: var(--muted); padding: 5px 12px; border-radius: 7px; cursor: pointer; }
